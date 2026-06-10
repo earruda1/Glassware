@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { allConnectors, getConnector } from './core/registry.js';
 import { HttpError } from './core/mockConnector.js';
-import { recentActivity } from './core/activity.js';
+import { dashboardData, searchAll } from './core/queries.js';
 
 export const api = Router();
 
@@ -11,28 +11,7 @@ api.get('/connectors', (_req, res) => {
 
 api.get('/dashboard', async (_req, res, next) => {
   try {
-    const connectors = await Promise.all(
-      allConnectors().map(async (connector) => {
-        const stats = await Promise.all(
-          (connector.manifest.stats ?? []).map(async (stat) => {
-            let records = await connector.list(stat.resource);
-            if (stat.filter) {
-              records = records.filter(
-                (r) => r[stat.filter!.field] === stat.filter!.equals
-              );
-            }
-            const value =
-              stat.format === 'sum'
-                ? records.reduce((sum, r) => sum + Number(r[stat.sumField!] ?? 0), 0)
-                : records.length;
-            return { label: stat.label, value, format: stat.format ?? 'count' };
-          })
-        );
-        const { id, name, color, icon, category, description } = connector.manifest;
-        return { id, name, color, icon, category, description, stats };
-      })
-    );
-    res.json({ connectors, activity: recentActivity() });
+    res.json(await dashboardData(allConnectors()));
   } catch (err) {
     next(err);
   }
@@ -40,38 +19,7 @@ api.get('/dashboard', async (_req, res, next) => {
 
 api.get('/search', async (req, res, next) => {
   try {
-    const q = String(req.query.q ?? '').toLowerCase().trim();
-    if (!q) return res.json([]);
-    const results: unknown[] = [];
-    for (const connector of allConnectors()) {
-      for (const resource of connector.manifest.resources) {
-        const records = await connector.list(resource.key);
-        for (const record of records) {
-          const haystack = resource.fields
-            .map((f) => String(record[f.key] ?? ''))
-            .join(' ')
-            .toLowerCase();
-          if (haystack.includes(q)) {
-            results.push({
-              connectorId: connector.manifest.id,
-              connectorName: connector.manifest.name,
-              connectorColor: connector.manifest.color,
-              connectorIcon: connector.manifest.icon,
-              resource: resource.key,
-              resourceLabel: resource.label,
-              record,
-              // First non-empty field value as the display title.
-              title:
-                resource.fields
-                  .map((f) => record[f.key])
-                  .find((v) => typeof v === 'string' && v) ?? record.id,
-            });
-          }
-          if (results.length >= 25) break;
-        }
-      }
-    }
-    res.json(results);
+    res.json(await searchAll(allConnectors(), String(req.query.q ?? '')));
   } catch (err) {
     next(err);
   }

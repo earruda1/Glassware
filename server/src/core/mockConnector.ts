@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type {
   ActionResult,
   Connector,
@@ -32,7 +31,7 @@ export class MockConnector implements Connector {
     for (const data of records) {
       const now = new Date().toISOString();
       const record: RecordData = {
-        id: randomUUID().slice(0, 8),
+        id: crypto.randomUUID().slice(0, 8),
         createdAt: now,
         updatedAt: now,
         ...data,
@@ -83,7 +82,7 @@ export class MockConnector implements Connector {
       }
     }
     const record: RecordData = {
-      id: randomUUID().slice(0, 8),
+      id: crypto.randomUUID().slice(0, 8),
       createdAt: now,
       updatedAt: now,
       ...defaults,

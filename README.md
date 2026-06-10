@@ -73,6 +73,11 @@ restart — ideal for demos.
   *New → Blueprint* and point it at the repo; `render.yaml` does the rest.
   You get a public `https://glassware-xxxx.onrender.com` URL that works on
   any phone.
+- **Standalone single file (zero infrastructure):** `npm run build:standalone`
+  produces `web/dist-standalone/index.html` — the whole app, including the
+  in-browser mock backend, in one HTML file. Open it directly on any phone
+  or laptop (works offline from file://). Demo state lives in the tab and
+  resets on reload.
 - **Docker:** `docker build -t glassware . && docker run -p 4000:4000 glassware`
 - **Bare Node:** `npm install && npm run build && npm start` (set `PORT` to
   override 4000).
