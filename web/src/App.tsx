@@ -1,33 +1,60 @@
-import { useEffect, useRef, useState } from 'react';
-import { NavLink, Route, Routes, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { NavLink, Route, Routes, useNavigate, useLocation } from 'react-router-dom';
 import { apiClient } from './api';
 import { ToastProvider } from './toast';
+import { AuthPage } from './pages/AuthPage';
 import { Dashboard } from './pages/Dashboard';
 import { ResourcePage } from './pages/ResourcePage';
-import type { ConnectorManifest, SearchResult } from './types';
+import { ConnectionsPage } from './pages/ConnectionsPage';
+import { TeamPage } from './pages/TeamPage';
+import type { Connection, SearchResult, Session } from './types';
 
 export default function App() {
-  const [connectors, setConnectors] = useState<ConnectorManifest[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [connections, setConnections] = useState<Connection[] | null>(null);
   const [navOpen, setNavOpen] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
-    apiClient
-      .connectors()
-      .then(setConnectors)
-      .catch((err) => setError(err.message));
+    apiClient.me().then(setSession);
   }, []);
 
-  if (error) {
+  const refreshConnections = useCallback(() => {
+    apiClient.connections().then(setConnections).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (session) refreshConnections();
+  }, [session, refreshConnections]);
+
+  if (session === undefined) {
+    return <div className="boot-loading">Loading…</div>;
+  }
+  if (session === null) {
     return (
-      <div className="boot-error">
-        Could not reach the Glassware server: {error}
-      </div>
+      <ToastProvider>
+        <AuthPage
+          onAuthed={(s) => {
+            setSession(s);
+            // A fresh session always starts at the overview, not whatever
+            // route the previous user signed out from.
+            if (location.pathname !== '/') navigate('/');
+          }}
+        />
+      </ToastProvider>
     );
   }
-  if (!connectors) {
-    return <div className="boot-loading">Loading connectors…</div>;
+  if (!connections) {
+    return <div className="boot-loading">Loading workspace…</div>;
   }
+
+  const logout = async () => {
+    await apiClient.logout();
+    setSession(null);
+    setConnections(null);
+    navigate('/');
+  };
 
   return (
     <ToastProvider>
@@ -36,18 +63,39 @@ export default function App() {
           <div className="nav-backdrop" onClick={() => setNavOpen(false)} />
         )}
         <Sidebar
-          connectors={connectors}
+          connections={connections}
+          session={session}
           open={navOpen}
           onNavigate={() => setNavOpen(false)}
         />
         <div className="main">
-          <TopBar onMenu={() => setNavOpen((v) => !v)} />
+          <TopBar
+            session={session}
+            onMenu={() => setNavOpen((v) => !v)}
+            onLogout={logout}
+          />
           <Routes>
-            <Route path="/" element={<Dashboard connectors={connectors} />} />
             <Route
-              path="/apps/:connectorId/:resourceKey"
-              element={<ResourcePage connectors={connectors} />}
+              path="/"
+              element={<Dashboard connections={connections} session={session} />}
             />
+            <Route
+              path="/conn/:connectionId/:resourceKey"
+              element={
+                <ResourcePage connections={connections} role={session.role} />
+              }
+            />
+            <Route
+              path="/connections"
+              element={
+                <ConnectionsPage
+                  connections={connections}
+                  role={session.role}
+                  onChanged={refreshConnections}
+                />
+              }
+            />
+            <Route path="/team" element={<TeamPage session={session} />} />
           </Routes>
         </div>
       </div>
@@ -56,11 +104,13 @@ export default function App() {
 }
 
 function Sidebar({
-  connectors,
+  connections,
+  session,
   open,
   onNavigate,
 }: {
-  connectors: ConnectorManifest[];
+  connections: Connection[];
+  session: Session;
   open: boolean;
   onNavigate: () => void;
 }) {
@@ -69,23 +119,36 @@ function Sidebar({
       <NavLink to="/" className="brand" onClick={onNavigate}>
         <span className="brand-mark">◈</span> Glassware
       </NavLink>
+      <div className="tenant-name">{session.tenant.name}</div>
       <NavLink to="/" className="nav-overview" end onClick={onNavigate}>
         📊 Overview
       </NavLink>
-      {connectors.map((connector) => (
-        <div key={connector.id} className="nav-group">
-          <div className="nav-group-title" style={{ color: connector.color }}>
-            <span>{connector.icon}</span> {connector.name}
+      <NavLink to="/connections" className="nav-overview" onClick={onNavigate}>
+        🔌 Connections
+      </NavLink>
+      <NavLink to="/team" className="nav-overview" onClick={onNavigate}>
+        👥 Team
+      </NavLink>
+      {connections.map((connection) => (
+        <div key={connection.id} className="nav-group">
+          <div
+            className="nav-group-title"
+            style={{ color: connection.manifest.color }}
+          >
+            <span>{connection.manifest.icon}</span> {connection.name}
           </div>
-          {connector.resources.map((resource) => (
+          {connection.manifest.resources.map((resource) => (
             <NavLink
               key={resource.key}
-              to={`/apps/${connector.id}/${resource.key}`}
+              to={`/conn/${connection.id}/${resource.key}`}
               className="nav-item"
               onClick={onNavigate}
               style={({ isActive }) =>
                 isActive
-                  ? { borderLeftColor: connector.color, color: '#f1f5f9' }
+                  ? {
+                      borderLeftColor: connection.manifest.color,
+                      color: '#f1f5f9',
+                    }
                   : undefined
               }
             >
@@ -94,11 +157,24 @@ function Sidebar({
           ))}
         </div>
       ))}
+      {connections.length === 0 && (
+        <div className="nav-empty muted">
+          No apps connected yet — head to Connections to add your first.
+        </div>
+      )}
     </nav>
   );
 }
 
-function TopBar({ onMenu }: { onMenu: () => void }) {
+function TopBar({
+  session,
+  onMenu,
+  onLogout,
+}: {
+  session: Session;
+  onMenu: () => void;
+  onLogout: () => void;
+}) {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[] | null>(null);
@@ -144,7 +220,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
                   setQuery('');
                   setResults(null);
                   navigate(
-                    `/apps/${result.connectorId}/${result.resource}?record=${result.record.id}`
+                    `/conn/${result.connectionId}/${result.resource}?record=${result.record.id}`
                   );
                 }}
               >
@@ -160,6 +236,15 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
             ))}
           </div>
         )}
+      </div>
+      <div className="user-chip">
+        <span className="user-name">
+          {session.user.name}
+          <span className={`badge role-${session.role}`}>{session.role}</span>
+        </span>
+        <button className="btn btn-sm" onClick={onLogout}>
+          Sign out
+        </button>
       </div>
     </div>
   );

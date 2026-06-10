@@ -160,19 +160,14 @@ vmware
   ]);
 
 /** New VMs provision asynchronously, then come up Running with an IP. */
-const originalCreate = vmware.create.bind(vmware);
-vmware.create = async (resource, data) => {
-  const record = await originalCreate(resource, data);
-  if (resource === 'vms') {
-    setTimeout(() => {
-      vmware.patch('vms', record.id, {
-        status: 'Running',
-        ip: `10.0.1.${100 + Math.floor(Math.random() * 100)}`,
-      });
-    }, 6000);
-  }
-  return record;
-};
+vmware.onCreate('vms', (record, ops) => {
+  setTimeout(() => {
+    ops.patch('vms', record.id, {
+      status: 'Running',
+      ip: `10.0.1.${100 + Math.floor(Math.random() * 100)}`,
+    });
+  }, 6000);
+});
 
 vmware.onAction('vms', 'power-on', (record) => {
   record.status = 'Running';
@@ -184,9 +179,9 @@ vmware.onAction('vms', 'power-off', (record) => {
   return { message: `Powered off ${record.name}` };
 });
 
-vmware.onAction('vms', 'restart', (record, _params, connector) => {
+vmware.onAction('vms', 'restart', (record, _params, ops) => {
   record.status = 'Restarting';
-  setTimeout(() => connector.patch('vms', record.id, { status: 'Running' }), 5000);
+  setTimeout(() => ops.patch('vms', record.id, { status: 'Running' }), 5000);
   return { message: `Restarting ${record.name}…` };
 });
 

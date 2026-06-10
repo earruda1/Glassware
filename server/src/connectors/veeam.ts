@@ -162,10 +162,10 @@ veeam
     { vm: 'db-prod-01', job: 'DB Replication', created: '2026-06-10', sizeGb: 28, kind: 'Incremental' },
   ]);
 
-veeam.onAction('jobs', 'run-now', (record, _params, connector) => {
+veeam.onAction('jobs', 'run-now', (record, _params, ops) => {
   record.status = 'Running';
   setTimeout(() => {
-    connector.patch('jobs', record.id, {
+    ops.patch('jobs', record.id, {
       status: 'Success',
       lastRun: new Date().toISOString().slice(0, 10),
     });

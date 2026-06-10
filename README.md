@@ -1,8 +1,26 @@
 # Glassware — Single Pane of Glass
 
-One console that adapts its interface to whatever apps you connect. Manage
-Salesforce leads, spin up VMware VMs, run Veeam backup jobs, send Xero
-invoices, and work Zendesk tickets — all from one UI.
+A multi-tenant SaaS console that adapts its interface to whatever apps you
+connect. Manage Salesforce leads, spin up VMware VMs, run Veeam backup jobs,
+send Xero invoices, and work Zendesk tickets — all from one UI.
+
+## SaaS model (Phase 1)
+
+- **Self-service signup** — creating an account creates an organization
+  (tenant); teammates join via invite codes.
+- **Roles** — `admin` (manage connections & invites), `operator` (work
+  records, run actions), `viewer` (read-only). Enforced server-side and
+  reflected in the UI.
+- **Connections** — each tenant connects apps from the catalog on the
+  Connections page; every connection gets its own isolated data. Phase 1
+  connections are demo instances seeded with sample data; Phase 2 swaps in
+  real credential/OAuth setup behind the same `Connector` contract.
+- **Persistence** — SQLite (`server/data/glassware.db`) with every record
+  scoped to a tenant's connection; the data layer is plain SQL, designed to
+  port to Postgres unchanged.
+- **Auth** — email/password (scrypt) with HMAC-signed httpOnly session
+  cookies, isolated in `server/src/auth.ts` so a hosted provider
+  (Clerk/Auth0) can replace it without touching the rest.
 
 ## How it auto-adapts
 

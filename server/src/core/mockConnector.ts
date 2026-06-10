@@ -2,24 +2,31 @@ import type {
   ActionResult,
   Connector,
   ConnectorManifest,
+  ConnectorOps,
   RecordData,
+  ResourceSchema,
 } from './types.js';
 import { logActivity } from './activity.js';
 
 export type ActionHandler = (
   record: RecordData,
   params: Record<string, unknown>,
-  connector: MockConnector
+  ops: ConnectorOps
 ) => ActionResult | Promise<ActionResult>;
 
+export type CreateHook = (record: RecordData, ops: ConnectorOps) => void;
+
 /**
- * In-memory data provider implementing the Connector contract. Real
- * integrations replace this class with an API client; the manifest, routes,
- * and UI are unchanged.
+ * A connector definition doubles as an in-memory data provider (used by the
+ * standalone build and as the demo-data template) — manifest, seed rows,
+ * action handlers, and create hooks. The multi-tenant server executes the
+ * same definition against per-tenant database storage via DbConnector.
  */
-export class MockConnector implements Connector {
+export class MockConnector implements Connector, ConnectorOps {
   private stores = new Map<string, Map<string, RecordData>>();
-  private actionHandlers = new Map<string, ActionHandler>();
+  readonly actionHandlers = new Map<string, ActionHandler>();
+  readonly createHooks = new Map<string, CreateHook[]>();
+  readonly seedRows = new Map<string, Array<Record<string, unknown>>>();
 
   constructor(public manifest: ConnectorManifest) {
     for (const resource of manifest.resources) {
@@ -28,6 +35,10 @@ export class MockConnector implements Connector {
   }
 
   seed(resource: string, records: Array<Record<string, unknown>>): this {
+    this.seedRows.set(resource, [
+      ...(this.seedRows.get(resource) ?? []),
+      ...records,
+    ]);
     for (const data of records) {
       const now = new Date().toISOString();
       const record: RecordData = {
@@ -43,6 +54,14 @@ export class MockConnector implements Connector {
 
   onAction(resource: string, action: string, handler: ActionHandler): this {
     this.actionHandlers.set(`${resource}:${action}`, handler);
+    return this;
+  }
+
+  onCreate(resource: string, hook: CreateHook): this {
+    this.createHooks.set(resource, [
+      ...(this.createHooks.get(resource) ?? []),
+      hook,
+    ]);
     return this;
   }
 
@@ -69,27 +88,17 @@ export class MockConnector implements Connector {
     data: Record<string, unknown>
   ): Promise<RecordData> {
     const schema = this.resourceSchema(resource);
-    for (const field of schema.fields) {
-      if (field.required && !field.readonly && isBlank(data[field.key])) {
-        throw new HttpError(400, `'${field.label}' is required`);
-      }
-    }
-    const now = new Date().toISOString();
-    const defaults: Record<string, unknown> = {};
-    for (const field of schema.fields) {
-      if (field.defaultValue !== undefined && data[field.key] === undefined) {
-        defaults[field.key] = field.defaultValue;
-      }
-    }
     const record: RecordData = {
       id: crypto.randomUUID().slice(0, 8),
-      createdAt: now,
-      updatedAt: now,
-      ...defaults,
-      ...data,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      ...buildRecordData(schema, data),
     };
     this.store(resource).set(record.id, record);
     logActivity(this.manifest, resource, `Created ${schema.singular}`, record);
+    for (const hook of this.createHooks.get(resource) ?? []) {
+      hook(record, this);
+    }
     return record;
   }
 
@@ -110,7 +119,6 @@ export class MockConnector implements Connector {
     return record;
   }
 
-  /** Mutate state without an activity-log entry (for simulated transitions). */
   patch(resource: string, id: string, data: Record<string, unknown>): void {
     const record = this.store(resource).get(id);
     if (record) {
@@ -146,11 +154,30 @@ export class MockConnector implements Connector {
     return { ...result, record };
   }
 
-  resourceSchema(resource: string) {
+  resourceSchema(resource: string): ResourceSchema {
     const schema = this.manifest.resources.find((r) => r.key === resource);
     if (!schema) throw new HttpError(404, `Unknown resource '${resource}'`);
     return schema;
   }
+}
+
+/** Validate required fields and apply schema defaults. */
+export function buildRecordData(
+  schema: ResourceSchema,
+  data: Record<string, unknown>
+): Record<string, unknown> {
+  for (const field of schema.fields) {
+    if (field.required && !field.readonly && isBlank(data[field.key])) {
+      throw new HttpError(400, `'${field.label}' is required`);
+    }
+  }
+  const defaults: Record<string, unknown> = {};
+  for (const field of schema.fields) {
+    if (field.defaultValue !== undefined && data[field.key] === undefined) {
+      defaults[field.key] = field.defaultValue;
+    }
+  }
+  return { ...defaults, ...data };
 }
 
 export class HttpError extends Error {

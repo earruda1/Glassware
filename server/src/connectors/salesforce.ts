@@ -142,9 +142,9 @@ salesforce
     { name: 'Tailspin — Pilot', account: 'Tailspin Cloud', amount: 18000, closeDate: '2026-06-30', stage: 'Qualification', notes: 'Pilot for 50 seats.' },
   ]);
 
-salesforce.onAction('leads', 'convert', async (record, _params, connector) => {
+salesforce.onAction('leads', 'convert', async (record, _params, ops) => {
   record.status = 'Converted';
-  await connector.create('contacts', {
+  await ops.create('contacts', {
     name: record.name,
     account: record.company,
     email: record.email,

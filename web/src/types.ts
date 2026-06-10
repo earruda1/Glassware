@@ -67,6 +67,30 @@ export interface ActionResult {
   record?: RecordData;
 }
 
+// ---------- Multi-tenant types ----------
+
+export type Role = 'admin' | 'operator' | 'viewer';
+
+export interface Session {
+  user: { id: string; email: string; name: string };
+  tenant: { id: string; name: string };
+  role: Role;
+}
+
+export interface Connection {
+  id: string;
+  name: string;
+  connectorId: string;
+  manifest: ConnectorManifest;
+}
+
+export interface Member {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+}
+
 export interface DashboardStat {
   label: string;
   value: number;
@@ -74,7 +98,8 @@ export interface DashboardStat {
 }
 
 export interface DashboardConnector {
-  id: string;
+  connectionId: string;
+  connectorId: string;
   name: string;
   color: string;
   icon: string;
@@ -86,7 +111,7 @@ export interface DashboardConnector {
 export interface ActivityEntry {
   id: number;
   time: string;
-  connectorId: string;
+  connectionId: string;
   connectorName: string;
   connectorColor: string;
   connectorIcon: string;
@@ -101,7 +126,7 @@ export interface DashboardData {
 }
 
 export interface SearchResult {
-  connectorId: string;
+  connectionId: string;
   connectorName: string;
   connectorColor: string;
   connectorIcon: string;

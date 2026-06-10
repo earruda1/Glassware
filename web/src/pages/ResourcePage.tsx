@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../api';
 import { useToast } from '../toast';
 import { Modal } from '../components/Modal';
@@ -7,42 +7,55 @@ import { SchemaForm } from '../components/SchemaForm';
 import { FieldValue } from '../components/FieldValue';
 import type {
   ActionSchema,
-  ConnectorManifest,
+  Connection,
   RecordData,
   ResourceSchema,
+  Role,
 } from '../types';
 
 const POLL_MS = 4000;
 
 export function ResourcePage({
-  connectors,
+  connections,
+  role,
 }: {
-  connectors: ConnectorManifest[];
+  connections: Connection[];
+  role: Role;
 }) {
-  const { connectorId = '', resourceKey = '' } = useParams();
-  const connector = connectors.find((c) => c.id === connectorId);
-  const resource = connector?.resources.find((r) => r.key === resourceKey);
+  const { connectionId = '', resourceKey = '' } = useParams();
+  const connection = connections.find((c) => c.id === connectionId);
+  const resource = connection?.manifest.resources.find(
+    (r) => r.key === resourceKey
+  );
 
-  if (!connector || !resource) {
-    return <div className="page">Unknown connector or resource.</div>;
+  if (!connection || !resource) {
+    return (
+      <div className="page">
+        This app isn't connected. <Link to="/connections">Manage connections</Link>
+      </div>
+    );
   }
   return (
     <ResourceView
-      key={`${connector.id}/${resource.key}`}
-      connector={connector}
+      key={`${connection.id}/${resource.key}`}
+      connection={connection}
       resource={resource}
+      canWrite={role !== 'viewer'}
     />
   );
 }
 
 function ResourceView({
-  connector,
+  connection,
   resource,
+  canWrite,
 }: {
-  connector: ConnectorManifest;
+  connection: Connection;
   resource: ResourceSchema;
+  canWrite: boolean;
 }) {
   const toast = useToast();
+  const accent = connection.manifest.color;
   const [records, setRecords] = useState<RecordData[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -55,12 +68,12 @@ function ResourceView({
 
   const refresh = useCallback(async () => {
     try {
-      setRecords(await apiClient.listRecords(connector.id, resource.key));
+      setRecords(await apiClient.listRecords(connection.id, resource.key));
       setLoaded(true);
     } catch {
       // Keep showing last known data; polling will retry.
     }
-  }, [connector.id, resource.key]);
+  }, [connection.id, resource.key]);
 
   // Poll so simulated async transitions (VM provisioning, backup runs)
   // show up without a manual refresh.
@@ -102,14 +115,21 @@ function ResourceView({
   };
 
   const visibleActions = (record: RecordData): ActionSchema[] =>
-    (resource.actions ?? []).filter(
-      (a) => !a.visibleWhen || a.visibleWhen.in.includes(record[a.visibleWhen.field])
-    );
+    canWrite
+      ? (resource.actions ?? []).filter(
+          (a) =>
+            !a.visibleWhen || a.visibleWhen.in.includes(record[a.visibleWhen.field])
+        )
+      : [];
 
-  const invoke = (record: RecordData, action: ActionSchema, params: Record<string, unknown>) =>
+  const invoke = (
+    record: RecordData,
+    action: ActionSchema,
+    params: Record<string, unknown>
+  ) =>
     run(async () => {
       const result = await apiClient.invokeAction(
-        connector.id,
+        connection.id,
         resource.key,
         record.id,
         action.key,
@@ -124,8 +144,8 @@ function ResourceView({
       <header className="page-header">
         <div>
           <div className="breadcrumb">
-            <span className="connector-chip" style={{ color: connector.color }}>
-              {connector.icon} {connector.name}
+            <span className="connector-chip" style={{ color: accent }}>
+              {connection.manifest.icon} {connection.name}
             </span>
             <span className="muted"> / </span>
             <span>{resource.label}</span>
@@ -144,10 +164,10 @@ function ResourceView({
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
-          {resource.creatable !== false && (
+          {canWrite && resource.creatable !== false && (
             <button
               className="btn btn-primary"
-              style={{ backgroundColor: connector.color }}
+              style={{ backgroundColor: accent }}
               onClick={() => setCreating(true)}
             >
               + New {resource.singular}
@@ -212,19 +232,19 @@ function ResourceView({
       {creating && (
         <Modal
           title={`New ${resource.singular}`}
-          subtitle={`${connector.name} · ${resource.label}`}
+          subtitle={`${connection.name} · ${resource.label}`}
           onClose={() => setCreating(false)}
         >
           <SchemaForm
             fields={resource.fields}
             submitLabel={`Create ${resource.singular}`}
-            accentColor={connector.color}
+            accentColor={accent}
             busy={busy}
             onCancel={() => setCreating(false)}
             onSubmit={(values) =>
               run(async () => {
-                await apiClient.createRecord(connector.id, resource.key, values);
-                toast(`${resource.singular} created in ${connector.name}`);
+                await apiClient.createRecord(connection.id, resource.key, values);
+                toast(`${resource.singular} created in ${connection.name}`);
                 setCreating(false);
               })
             }
@@ -244,7 +264,7 @@ function ResourceView({
               )}
             </>
           }
-          subtitle={`${connector.name} · ${resource.singular} · ${selected.id}`}
+          subtitle={`${connection.name} · ${resource.singular} · ${selected.id}`}
           onClose={() => selectRecord(null)}
           wide
         >
@@ -253,13 +273,13 @@ function ResourceView({
               fields={resource.fields}
               initial={selected}
               submitLabel="Save Changes"
-              accentColor={connector.color}
+              accentColor={accent}
               busy={busy}
               onCancel={() => setEditing(false)}
               onSubmit={(values) =>
                 run(async () => {
                   await apiClient.updateRecord(
-                    connector.id,
+                    connection.id,
                     resource.key,
                     selected.id,
                     values
@@ -297,19 +317,19 @@ function ResourceView({
                   </button>
                 ))}
                 <span className="spacer" />
-                {resource.editable !== false && (
+                {canWrite && resource.editable !== false && (
                   <button className="btn" onClick={() => setEditing(true)}>
                     Edit
                   </button>
                 )}
-                {resource.deletable !== false && (
+                {canWrite && resource.deletable !== false && (
                   <button
                     className="btn btn-danger"
                     disabled={busy}
                     onClick={() =>
                       run(async () => {
                         await apiClient.deleteRecord(
-                          connector.id,
+                          connection.id,
                           resource.key,
                           selected.id
                         );
@@ -330,13 +350,15 @@ function ResourceView({
       {selected && pendingAction && (
         <Modal
           title={pendingAction.label}
-          subtitle={pendingAction.description ?? `${connector.name} · ${resource.singular}`}
+          subtitle={
+            pendingAction.description ?? `${connection.name} · ${resource.singular}`
+          }
           onClose={() => setPendingAction(null)}
         >
           <SchemaForm
             fields={pendingAction.params ?? []}
             submitLabel={pendingAction.label}
-            accentColor={connector.color}
+            accentColor={accent}
             busy={busy}
             onCancel={() => setPendingAction(null)}
             onSubmit={(params) => invoke(selected, pendingAction, params)}

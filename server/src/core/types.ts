@@ -92,6 +92,16 @@ export interface ActionResult {
   record?: RecordData;
 }
 
+/**
+ * Mutation surface handed to action/create hooks so the same connector
+ * behavior runs against any storage backend (in-memory or database).
+ */
+export interface ConnectorOps {
+  create(resource: string, data: Record<string, unknown>): Promise<RecordData>;
+  /** Mutate state without an activity-log entry (simulated transitions). */
+  patch(resource: string, id: string, data: Record<string, unknown>): void;
+}
+
 export interface Connector {
   manifest: ConnectorManifest;
   list(resource: string): Promise<RecordData[]>;

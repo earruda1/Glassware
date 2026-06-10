@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../api';
-import type { ConnectorManifest, DashboardData } from '../types';
+import type { Connection, DashboardData, Session } from '../types';
 
 const currencyFormat = new Intl.NumberFormat(undefined, {
   style: 'currency',
@@ -9,7 +9,13 @@ const currencyFormat = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 0,
 });
 
-export function Dashboard({ connectors }: { connectors: ConnectorManifest[] }) {
+export function Dashboard({
+  connections,
+  session,
+}: {
+  connections: Connection[];
+  session: Session;
+}) {
   const [data, setData] = useState<DashboardData | null>(null);
 
   useEffect(() => {
@@ -25,7 +31,7 @@ export function Dashboard({ connectors }: { connectors: ConnectorManifest[] }) {
       cancelled = true;
       clearInterval(timer);
     };
-  }, []);
+  }, [connections.length]);
 
   return (
     <div className="page">
@@ -33,17 +39,29 @@ export function Dashboard({ connectors }: { connectors: ConnectorManifest[] }) {
         <div>
           <h1>Overview</h1>
           <p className="muted">
-            {connectors.length} connected apps · one pane of glass
+            {session.tenant.name} · {connections.length} connected app
+            {connections.length === 1 ? '' : 's'} · one pane of glass
           </p>
         </div>
       </header>
 
+      {connections.length === 0 && (
+        <div className="card empty-state">
+          <h3>Welcome to Glassware 👋</h3>
+          <p className="muted">
+            Nothing is connected yet. Head to{' '}
+            <Link to="/connections">Connections</Link> and add your first app —
+            the interface will adapt automatically.
+          </p>
+        </div>
+      )}
+
       <div className="dash-grid">
         {data?.connectors.map((c) => {
-          const manifest = connectors.find((m) => m.id === c.id);
+          const connection = connections.find((x) => x.id === c.connectionId);
           return (
             <div
-              key={c.id}
+              key={c.connectionId}
               className="card dash-card"
               style={{ borderTopColor: c.color }}
             >
@@ -67,10 +85,10 @@ export function Dashboard({ connectors }: { connectors: ConnectorManifest[] }) {
                 ))}
               </div>
               <div className="dash-links">
-                {manifest?.resources.map((r) => (
+                {connection?.manifest.resources.map((r) => (
                   <Link
                     key={r.key}
-                    to={`/apps/${c.id}/${r.key}`}
+                    to={`/conn/${c.connectionId}/${r.key}`}
                     className="dash-link"
                   >
                     {r.icon} {r.label}
@@ -82,30 +100,32 @@ export function Dashboard({ connectors }: { connectors: ConnectorManifest[] }) {
         })}
       </div>
 
-      <div className="card activity-card">
-        <h3>Recent Activity</h3>
-        {data && data.activity.length === 0 && (
-          <p className="muted">
-            No activity yet — create a record or run an action in any app.
-          </p>
-        )}
-        <ul className="activity-list">
-          {data?.activity.map((entry) => (
-            <li key={entry.id}>
-              <span
-                className="activity-source"
-                style={{ color: entry.connectorColor }}
-              >
-                {entry.connectorIcon} {entry.connectorName}
-              </span>
-              <span className="activity-message">{entry.message}</span>
-              <span className="activity-time muted">
-                {new Date(entry.time).toLocaleTimeString()}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
+      {connections.length > 0 && (
+        <div className="card activity-card">
+          <h3>Recent Activity</h3>
+          {data && data.activity.length === 0 && (
+            <p className="muted">
+              No activity yet — create a record or run an action in any app.
+            </p>
+          )}
+          <ul className="activity-list">
+            {data?.activity.map((entry) => (
+              <li key={entry.id}>
+                <span
+                  className="activity-source"
+                  style={{ color: entry.connectorColor }}
+                >
+                  {entry.connectorIcon} {entry.connectorName}
+                </span>
+                <span className="activity-message">{entry.message}</span>
+                <span className="activity-time muted">
+                  {new Date(entry.time).toLocaleTimeString()}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
