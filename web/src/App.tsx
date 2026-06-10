@@ -9,6 +9,7 @@ import type { ConnectorManifest, SearchResult } from './types';
 export default function App() {
   const [connectors, setConnectors] = useState<ConnectorManifest[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [navOpen, setNavOpen] = useState(false);
 
   useEffect(() => {
     apiClient
@@ -31,9 +32,16 @@ export default function App() {
   return (
     <ToastProvider>
       <div className="layout">
-        <Sidebar connectors={connectors} />
+        {navOpen && (
+          <div className="nav-backdrop" onClick={() => setNavOpen(false)} />
+        )}
+        <Sidebar
+          connectors={connectors}
+          open={navOpen}
+          onNavigate={() => setNavOpen(false)}
+        />
         <div className="main">
-          <TopBar />
+          <TopBar onMenu={() => setNavOpen((v) => !v)} />
           <Routes>
             <Route path="/" element={<Dashboard connectors={connectors} />} />
             <Route
@@ -47,13 +55,21 @@ export default function App() {
   );
 }
 
-function Sidebar({ connectors }: { connectors: ConnectorManifest[] }) {
+function Sidebar({
+  connectors,
+  open,
+  onNavigate,
+}: {
+  connectors: ConnectorManifest[];
+  open: boolean;
+  onNavigate: () => void;
+}) {
   return (
-    <nav className="sidebar">
-      <NavLink to="/" className="brand">
+    <nav className={`sidebar ${open ? 'sidebar-open' : ''}`}>
+      <NavLink to="/" className="brand" onClick={onNavigate}>
         <span className="brand-mark">◈</span> Glassware
       </NavLink>
-      <NavLink to="/" className="nav-overview" end>
+      <NavLink to="/" className="nav-overview" end onClick={onNavigate}>
         📊 Overview
       </NavLink>
       {connectors.map((connector) => (
@@ -66,6 +82,7 @@ function Sidebar({ connectors }: { connectors: ConnectorManifest[] }) {
               key={resource.key}
               to={`/apps/${connector.id}/${resource.key}`}
               className="nav-item"
+              onClick={onNavigate}
               style={({ isActive }) =>
                 isActive
                   ? { borderLeftColor: connector.color, color: '#f1f5f9' }
@@ -81,7 +98,7 @@ function Sidebar({ connectors }: { connectors: ConnectorManifest[] }) {
   );
 }
 
-function TopBar() {
+function TopBar({ onMenu }: { onMenu: () => void }) {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[] | null>(null);
@@ -104,6 +121,9 @@ function TopBar() {
 
   return (
     <div className="topbar">
+      <button className="menu-btn" onClick={onMenu} aria-label="Menu">
+        ☰
+      </button>
       <div className="search-wrap">
         <input
           className="search-input"

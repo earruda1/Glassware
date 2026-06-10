@@ -63,6 +63,22 @@ npm run build
 npm start          # serves API + built SPA on :4000
 ```
 
+## Deploying a demo
+
+The production build is a single Node process (API + static SPA on one
+port), so any Node or Docker host works. State is in-memory and reseeds on
+restart — ideal for demos.
+
+- **Render (free):** push this repo to GitHub, then on render.com choose
+  *New → Blueprint* and point it at the repo; `render.yaml` does the rest.
+  You get a public `https://glassware-xxxx.onrender.com` URL that works on
+  any phone.
+- **Docker:** `docker build -t glassware . && docker run -p 4000:4000 glassware`
+- **Bare Node:** `npm install && npm run build && npm start` (set `PORT` to
+  override 4000).
+
+The UI is responsive — on phones the sidebar collapses behind a ☰ menu.
+
 ## Layout
 
 ```
